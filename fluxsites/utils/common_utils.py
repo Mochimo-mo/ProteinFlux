@@ -1,12 +1,68 @@
 
 
+import os
+import io
 import random
+import pickle
 import numpy as np
 import torch
 import logging
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+
+class _RestrictedUnpickler(pickle.Unpickler):
+    """Unpickler that refuses to import arbitrary classes, blocking code execution."""
+
+    _ALLOWED_BUILTINS = {
+        "dict", "list", "tuple", "set", "frozenset", "int", "float", "complex",
+        "str", "bytes", "bytearray", "bool", "NoneType",
+    }
+    _ALLOWED_MODULE_ROOTS = ("numpy",)
+
+    def find_class(self, module, name):
+        if module == "builtins" and name in self._ALLOWED_BUILTINS:
+            return super().find_class(module, name)
+        if module.split(".")[0] in self._ALLOWED_MODULE_ROOTS:
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f"Blocked unsafe object in pickle data: {module}.{name}")
+
+
+def safe_pickle_load(file_obj):
+    """Load a pickle through a restricted unpickler.
+
+    Only built-in containers/scalars and NumPy objects are allowed, so a tampered
+    cache file cannot execute arbitrary code.
+    """
+    return _RestrictedUnpickler(file_obj).load()
+
+
+def safe_pickle_loads(data):
+    """Like safe_pickle_load, but for a bytes payload (e.g. an LMDB value)."""
+    return _RestrictedUnpickler(io.BytesIO(data)).load()
+
+
+def safe_torch_load(path, map_location="cpu"):
+    """Load a torch checkpoint with weights_only=True.
+
+    Falls back to the unrestricted loader only when FLUXSITES_ALLOW_UNSAFE_LOAD=1
+    is explicitly set, because weights_only=False can execute arbitrary code.
+    """
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except Exception as exc:
+        if os.environ.get("FLUXSITES_ALLOW_UNSAFE_LOAD") == "1":
+            logger.warning(
+                "weights_only=True failed (%s); FLUXSITES_ALLOW_UNSAFE_LOAD=1 is set, "
+                "falling back to weights_only=False. Only do this for trusted files.", exc,
+            )
+            return torch.load(path, map_location=map_location, weights_only=False)
+        raise RuntimeError(
+            f"Failed to load {path} with weights_only=True: {exc}. "
+            "If this file comes from a trusted source, set FLUXSITES_ALLOW_UNSAFE_LOAD=1 "
+            "to allow loading it without the safety restriction."
+        ) from exc
 
 
 def set_seed(seed):
@@ -463,8 +519,8 @@ def load_checkpoint(filepath, model, optimizer=None, scheduler=None):
     Returns:
         dict: Dictionary containing epoch and loss information.
     """
-    checkpoint = torch.load(filepath, map_location='cpu')
-    
+    checkpoint = safe_torch_load(filepath)
+
     model.load_state_dict(checkpoint['model_state_dict'])
     
     if optimizer and 'optimizer_state_dict' in checkpoint:

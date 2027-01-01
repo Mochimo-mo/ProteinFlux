@@ -16,14 +16,50 @@ logging.basicConfig(
 )
 logger = logging.getLogger("protein_encoders")
 
-# Local model file paths.
-ESM_MODEL_PATHS = {
-    "esm2_t33_650M_UR50D": "esm-2/esm2_t33_650M/esm2_t33_650M_UR50D.pt",
-    "esm2_t33_650M_UR50D_alphabet": "esm2_t33_650M/esm2_t33_650M_UR50D_alphabet.pt",  # Alphabet file path
-    "esm2_t33_650M_UR50D_contact": "esm-2/esm2_t33_650M/esm2_t33_650M_UR50D-contact-regression.pt",  # Contact regression file path
-    "esm2_t36_3B_UR50D": "esm-2/models/esm2_t36_3B_UR50D.pt",
+# Local ESM model file locations (relative to the checkpoint directory).
+#
+# The directory holding the ESM checkpoints is read from the
+# FLUXSITES_ESM_MODEL_DIR environment variable so that no machine-specific
+# absolute path is hard-coded. Point it at the folder containing the
+# sub-layout below, e.g.:
+#     export FLUXSITES_ESM_MODEL_DIR=/path/to/esm-2
+ESM_MODEL_RELPATHS = {
+    "esm2_t33_650M_UR50D": "esm2_t33_650M/esm2_t33_650M_UR50D.pt",
+    "esm2_t33_650M_UR50D_alphabet": "esm2_t33_650M/esm2_t33_650M_UR50D_alphabet.pt",
+    "esm2_t33_650M_UR50D_contact": "esm2_t33_650M/esm2_t33_650M_UR50D-contact-regression.pt",
+    "esm2_t36_3B_UR50D": "models/esm2_t36_3B_UR50D.pt",
     "esm_if1_gvp4_t16_142M_UR50": "esm_if1_gvp4_t16_142M_UR50.pt",
 }
+
+# Base directory holding the checkpoints. Defaults to the relative "esm-2"
+# folder that sits next to the code; override with FLUXSITES_ESM_MODEL_DIR.
+ESM_MODEL_DIR = os.environ.get("FLUXSITES_ESM_MODEL_DIR", "esm-2")
+
+ESM_MODEL_PATHS = {
+    name: os.path.join(ESM_MODEL_DIR, rel) for name, rel in ESM_MODEL_RELPATHS.items()
+}
+
+
+def _torch_load_safe(path, map_location="cpu"):
+    """Load a torch checkpoint with weights_only=True.
+
+    Falls back to the unrestricted loader only when FLUXSITES_ALLOW_UNSAFE_LOAD=1
+    is explicitly set, because weights_only=False can execute arbitrary code.
+    """
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except Exception as exc:
+        if os.environ.get("FLUXSITES_ALLOW_UNSAFE_LOAD") == "1":
+            logger.warning(
+                "weights_only=True failed (%s); FLUXSITES_ALLOW_UNSAFE_LOAD=1 is set, "
+                "falling back to weights_only=False. Only do this for trusted files.", exc,
+            )
+            return torch.load(path, map_location=map_location, weights_only=False)
+        raise RuntimeError(
+            f"Failed to load {path} with weights_only=True: {exc}. "
+            "If this file comes from a trusted source, set FLUXSITES_ALLOW_UNSAFE_LOAD=1 "
+            "to allow loading it without the safety restriction."
+        ) from exc
 
 class ProteinSequenceEncoder(nn.Module):
     """
@@ -39,7 +75,11 @@ class ProteinSequenceEncoder(nn.Module):
         if model_name in ESM_MODEL_PATHS:
             model_path = ESM_MODEL_PATHS[model_name]
             if not os.path.exists(model_path):
-                raise FileNotFoundError(f"Model: {model_path}")
+                raise FileNotFoundError(
+                    f"ESM checkpoint not found: {model_path}. Place the ESM weights under "
+                    "the expected relative layout or set FLUXSITES_ESM_MODEL_DIR to the "
+                    "directory that contains them."
+                )
             
             # Load model.
             self.model, self.alphabet = self._load_model_from_path(model_path, model_name)
@@ -80,8 +120,11 @@ class ProteinSequenceEncoder(nn.Module):
                     param.requires_grad = False
                 logger.info(" ModelParameters ")
         else:
-            raise ValueError(f" Model {model_name} Config Path, ESM_MODEL_PATHS ")
-    
+            raise ValueError(
+                f"Unknown ESM model '{model_name}'. Available keys: "
+                f"{sorted(ESM_MODEL_RELPATHS)}."
+            )
+
     def _load_model_from_path(self, model_path, model_name):
         """Helper to load a model from a local path with robust fallbacks."""
         logger.info(f"Load Model: {model_name}: {model_path}")
@@ -103,11 +146,7 @@ class ProteinSequenceEncoder(nn.Module):
             # Add safe globals to support argparse.Namespace.
             import argparse
             torch.serialization.add_safe_globals([argparse.Namespace])
-            try:
-                model_data = torch.load(model_path, map_location="cpu", weights_only=True)
-            except Exception as e:
-                logger.warning(f"weights_only=True LoadFailed: {e}, weights_only=False")
-                model_data = torch.load(model_path, map_location="cpu", weights_only=False)
+            model_data = _torch_load_safe(model_path)
             logger.info("ModelDataLoad ")
             
             # Get model name and directory.
@@ -121,10 +160,7 @@ class ProteinSequenceEncoder(nn.Module):
                 try:
                     regression_location = str(model_location.with_suffix("")) + "-contact-regression.pt"
                     if os.path.exists(regression_location):
-                        try:
-                            regression_data = torch.load(regression_location, map_location="cpu", weights_only=True)
-                        except Exception:
-                            regression_data = torch.load(regression_location, map_location="cpu", weights_only=False)
+                        regression_data = _torch_load_safe(regression_location)
                         logger.info(" DataLoad ")
                 except Exception as re:
                     logger.warning(f" Load Data: {re}, ")
@@ -444,7 +480,11 @@ class ProteinStructureEncoder(nn.Module):
         if model_name in ESM_MODEL_PATHS:
             model_path = ESM_MODEL_PATHS[model_name]
             if not os.path.exists(model_path):
-                raise FileNotFoundError(f"Model: {model_path}")
+                raise FileNotFoundError(
+                    f"ESM checkpoint not found: {model_path}. Place the ESM weights under "
+                    "the expected relative layout or set FLUXSITES_ESM_MODEL_DIR to the "
+                    "directory that contains them."
+                )
             
             # Load model.
             self.model, self.alphabet = self._load_model_from_path(model_path, model_name)
@@ -475,8 +515,11 @@ class ProteinStructureEncoder(nn.Module):
                     param.requires_grad = False
                 logger.info(" ModelParameters ")
         else:
-            raise ValueError(f" Model {model_name} Config Path, ESM_MODEL_PATHS ")
-    
+            raise ValueError(
+                f"Unknown ESM model '{model_name}'. Available keys: "
+                f"{sorted(ESM_MODEL_RELPATHS)}."
+            )
+
     def _create_gvp_encoder(self):
         """Create additional geometric/vector processing layers to enhance structure representations."""
         return nn.ModuleDict({
@@ -499,52 +542,26 @@ class ProteinStructureEncoder(nn.Module):
         import argparse
         torch.serialization.add_safe_globals([argparse.Namespace])
 
-        try:
-            # Prefer weights_only=True.
-            model_data = torch.load(model_path, map_location="cpu", weights_only=True)
+        model_data = _torch_load_safe(model_path)
 
-            if isinstance(model_data, dict) and "model" in model_data:
-                model_obj = model_data["model"]
-                if isinstance(model_obj, nn.Module):
-                    logger.info(" Load Model (weights_only=True)")
-                    # Use esm.data.Alphabet.
-                    return model_obj, model_data.get("alphabet", esm.data.Alphabet.from_architecture("ESM-1b"))
-            elif isinstance(model_data, nn.Module):
-                logger.info(" Load Model (weights_only=True)")
+        if isinstance(model_data, dict) and "model" in model_data:
+            model_obj = model_data["model"]
+            if isinstance(model_obj, nn.Module):
+                logger.info(" Load Model ")
                 # Use esm.data.Alphabet.
-                return model_data, esm.data.Alphabet.from_architecture("ESM-1b")
-            else:
-                # Try loading via the official ESM API.
-                try:
-                    if hasattr(esm, 'pretrained') and hasattr(esm.pretrained, 'load_model_and_alphabet_local'):
-                        model, alphabet = esm.pretrained.load_model_and_alphabet_local(model_path)
-                        logger.info(f"UseESM API Load Model: {model_name}")
-                        return model, alphabet
-                    else:
-                        raise AttributeError("ESM API Load Unavailable")
-                except Exception as esm_err:
-                    logger.warning(f"ESM APILoadFailed: {esm_err}, weights_only=False")
-                    raise ValueError(" ModelData (weights_only=True)")
-        except Exception as e:
-            logger.error(f"Load ModelFailed (weights_only=True): {e}")
-            logger.warning(" Use weights_only=False Load.")
-            try:
-                model_data = torch.load(model_path, map_location="cpu", weights_only=False)
-                if isinstance(model_data, dict) and "model" in model_data:
-                    model_obj = model_data["model"]
-                    if isinstance(model_obj, nn.Module):
-                        logger.info(" Load Model (weights_only=False)")
-                        # Use esm.data.Alphabet.
-                        return model_obj, model_data.get("alphabet", esm.data.Alphabet.from_architecture("ESM-1b"))
-                elif isinstance(model_data, nn.Module):
-                    logger.info(" Load Model (weights_only=False)")
-                    # Use esm.data.Alphabet.
-                    return model_data, esm.data.Alphabet.from_architecture("ESM-1b")
-                else:
-                    raise ValueError(" ModelData (weights_only=False)")
-            except Exception as fallback_e:
-                logger.error(f"Use weights_only=False Load Model Failed: {fallback_e}")
-                raise ValueError(f" Load Model {model_name}: {fallback_e}")
+                return model_obj, model_data.get("alphabet", esm.data.Alphabet.from_architecture("ESM-1b"))
+        elif isinstance(model_data, nn.Module):
+            logger.info(" Load Model ")
+            # Use esm.data.Alphabet.
+            return model_data, esm.data.Alphabet.from_architecture("ESM-1b")
+
+        # Try loading via the official ESM API.
+        if hasattr(esm, 'pretrained') and hasattr(esm.pretrained, 'load_model_and_alphabet_local'):
+            model, alphabet = esm.pretrained.load_model_and_alphabet_local(model_path)
+            logger.info(f"UseESM API Load Model: {model_name}")
+            return model, alphabet
+
+        raise ValueError(f"Could not load structure model {model_name} from {model_path}")
 
     def _prepare_structure_input(self, coords):
         """

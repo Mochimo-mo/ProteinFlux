@@ -28,7 +28,7 @@ if FLUXSITES_ROOT not in sys.path:
 
 from data.unified_data_processor import UnifiedDataProcessor, UnifiedPTMDataset  # noqa: E402
 from trainer.helpers import adjust_cross_attention_hyperparams  # noqa: E402
-from utils.common_utils import custom_collate_fn  # noqa: E402
+from utils.common_utils import custom_collate_fn, safe_torch_load  # noqa: E402
 from utils.model_utils import ModelManager  # noqa: E402
 
 
@@ -73,7 +73,7 @@ def load_config(path: str, ptm_override) -> dict:
 
 
 def load_checkpoint(model: torch.nn.Module, path: str, device: torch.device) -> None:
-    state = torch.load(path, map_location="cpu")
+    state = safe_torch_load(path, map_location="cpu")
     if isinstance(state, dict) and "model_state_dict" in state:
         state = state["model_state_dict"]
     missing, unexpected = model.load_state_dict(state, strict=False)

@@ -16,6 +16,7 @@ except ImportError:
     SeqIO = None
     bpdb = None
 
+from utils.common_utils import safe_pickle_load
 from utils.ptm_residue_info import PTM_RESIDUE_INFO, resolve_ptm_residue_info
 
 # Set up logging
@@ -379,7 +380,7 @@ class UnifiedDataProcessor:
                 logger.info(f"Loading cached data from {cache_path}")
                 try:
                     with open(cache_path, 'rb') as f:
-                        return pickle.load(f)
+                        return safe_pickle_load(f)
                 except Exception as e:
                     logger.warning(f"Failed to load cache: {e}")
 

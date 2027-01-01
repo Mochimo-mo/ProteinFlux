@@ -10,6 +10,8 @@ import os
 
 import torch
 
+from utils.common_utils import safe_torch_load
+
 
 class HistoryMixin:
     """Logging, scheduler and history/early-stopping helpers."""
@@ -154,7 +156,7 @@ class HistoryMixin:
             # Restore best weights.
             best_model_path = os.path.join(self.output_dir, 'best_model.pt')
             if os.path.exists(best_model_path):
-                self.model.load_state_dict(torch.load(best_model_path))
+                self.model.load_state_dict(safe_torch_load(best_model_path))
                 if self.early_stopping['verbose']:
                     self.logger.info("Restored best model weights")
 

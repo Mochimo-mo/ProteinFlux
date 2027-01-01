@@ -1,0 +1,127 @@
+# ---------------------------------------------------------------------------
+# FluxSites repository .gitignore
+#
+# Only source code and small text configuration files should be committed.
+# Datasets, model weights, run outputs and manuscript documents are excluded
+# so that they cannot be pushed to the public repository by accident.
+# ---------------------------------------------------------------------------
+
+# --- Python caches / build artefacts ---------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Virtual environments --------------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+
+# --- Editor / OS files -----------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*~
+
+# --- Secrets / local configuration ----------------------------------------
+.env
+.env.*
+*.env
+
+# --- Data files ------------------------------------------------------------
+*.h5
+*.hdf5
+*.hdf
+*.lmdb
+*.npy
+*.npz
+*.pkl
+*.pickle
+*.joblib
+*.feather
+*.parquet
+*.csv
+*.tsv
+*.tab
+
+# --- Sequences / structures ------------------------------------------------
+*.fasta
+*.fa
+*.faa
+*.ffn
+*.fna
+*.pdb
+*.ent
+*.cif
+*.mmcif
+*.sdf
+*.mol
+*.mol2
+*.gro
+*.xtc
+*.dcd
+*.ndx
+
+# --- Model weights / archives ---------------------------------------------
+*.pt
+*.pth
+*.ckpt
+*.bin
+*.safetensors
+*.onnx
+*.nnet
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.bz2
+*.xz
+
+# --- Documents / manuscripts ----------------------------------------------
+*.pdf
+*.doc
+*.docx
+*.xls
+*.xlsx
+*.ppt
+*.pptx
+*.tex
+*.log
+*.md
+!README.md
+!README.*.md
+
+# --- Images / figures ------------------------------------------------------
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+*.tif
+*.tiff
+*.svg
+
+# --- Run outputs -----------------------------------------------------------
+prediction_output/
+output/
+outputs/
+results/
+runs/
+checkpoints/
+logs/
+tensorboard/
+wandb/
+lightning_logs/

@@ -26,6 +26,7 @@ except ImportError:
     SeqIO = None
     bpdb = None
 
+from utils.common_utils import safe_pickle_load, safe_pickle_loads
 from utils.data_loading.env_utils import (
     LMDB_CACHE_FILENAME,
     _resolve_lmdb_map_size,
@@ -271,7 +272,7 @@ class DataLoadingOptimizer:
                             payload = cursor.get(pid.encode("utf-8"))
                             if payload is not None:
                                 try:
-                                    feat = pickle.loads(payload)
+                                    feat = safe_pickle_loads(payload)
                                     # [Fix] Validate feature dimension (must be 6)
                                     if len(feat.shape) == 2 and feat.shape[1] == 6:
                                         results[pid] = feat
@@ -292,7 +293,7 @@ class DataLoadingOptimizer:
                 if micro_env_cache_path.exists():
                     try:
                         with open(micro_env_cache_path, 'rb') as f:
-                            pickle_results = pickle.load(f)
+                            pickle_results = safe_pickle_load(f)
                             for pid in list(remaining_ids):
                                 if pid in pickle_results:
                                     feat = pickle_results[pid]
@@ -589,7 +590,7 @@ class DataLoadingOptimizer:
                         if payload is None:
                             continue
                         try:
-                            protein_features[protein_id] = pickle.loads(payload)
+                            protein_features[protein_id] = safe_pickle_loads(payload)
                             remaining_ids.discard(protein_id)
                             cached_count += 1
                         except Exception as exc:
@@ -604,7 +605,7 @@ class DataLoadingOptimizer:
                             continue
                         try:
                             with open(legacy_file, "rb") as fh:
-                                features = pickle.load(fh)
+                                features = safe_pickle_load(fh)
                             protein_features[protein_id] = features
                             remaining_ids.discard(protein_id)
                             legacy_loaded[protein_id] = features
@@ -629,7 +630,7 @@ class DataLoadingOptimizer:
                         continue
                     try:
                         with open(cache_file, "rb") as fh:
-                            protein_features[protein_id] = pickle.load(fh)
+                            protein_features[protein_id] = safe_pickle_load(fh)
                         remaining_ids.discard(protein_id)
                         cached_count += 1
                     except Exception as exc:

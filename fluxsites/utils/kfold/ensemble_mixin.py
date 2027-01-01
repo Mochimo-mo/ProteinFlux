@@ -13,6 +13,8 @@ import pandas as pd
 import torch
 from sklearn.linear_model import LogisticRegression
 
+from utils.common_utils import safe_torch_load
+
 from utils.metrics import calculate_metrics, calculate_optimal_threshold
 from utils.model_utils import ModelManager
 
@@ -149,7 +151,7 @@ class KFoldEnsembleMixin:
             
             if model_path:
                 try:
-                    state_dict = torch.load(model_path, map_location=self.device)
+                    state_dict = safe_torch_load(model_path, map_location=self.device)
                     self.fold_models.append(state_dict)
                     loaded_count += 1
                     self.logger.info(f" Load Fold {fold_idx + 1} Model: {model_path}")
